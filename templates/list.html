@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d6efd">
+  <title>Список коробок</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <script src="https://kit.fontawesome.com/a2e0f7f0dc.js" crossorigin="anonymous"></script>
+  <style>
+    .cardx{ border:0; border-radius:16px; box-shadow:0 8px 26px rgba(0,0,0,.06); }
+    .qr{ width:120px; border-radius:12px; } /* было 72px -> стало крупнее */
+    .tag{ margin-right:6px; margin-bottom:6px; }
+  </style>
+</head>
+<body class="bg-white">
+  <div class="container py-3">
+
+    <!-- флеши -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }} py-2">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <div class="d-flex flex-column flex-md-row gap-2 justify-content-between align-items-md-center mb-2">
+      <h4 class="mb-0"><i class="fa-solid fa-list-check me-2"></i>Коробки</h4>
+
+      <form class="d-flex" method="get" action="/list" role="search">
+        <input type="text" name="q" value="{{ q or '' }}" class="form-control form-control-sm me-2" placeholder="Поиск по названию, описанию и тэгам">
+        {% if t %}<input type="hidden" name="t" value="{{ t }}">{% endif %}
+        <button class="btn btn-outline-secondary btn-sm">Искать</button>
+      </form>
+
+      <div class="d-flex gap-2">
+        <a href="/" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus me-1"></i>Добавить</a>
+        <a href="/print-all" class="btn btn-outline-secondary btn-sm"><i class="fa-solid fa-print me-1"></i>Печать</a>
+        <a href="/regen-all-qr?next=list" class="btn btn-outline-primary btn-sm"
+           onclick="return confirm('Пересоздать QR для всех коробок?')">
+          <i class="fa-solid fa-rotate me-1"></i>Пересоздать все QR
+        </a>
+      </div>
+    </div>
+
+    {% if all_tags %}
+    <div class="mb-2">
+      <div class="small text-muted">Тэги:</div>
+      <div class="d-flex flex-wrap mt-1">
+        <a class="badge text-bg-secondary text-decoration-none tag" href="/list">все</a>
+        {% for tag in all_tags %}
+          <a class="badge {% if t==tag.name %}text-bg-primary{% else %}text-bg-light{% endif %} text-decoration-none tag"
+             href="/list?t={{ tag.name }}">{{ tag.name }}</a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="row g-3">
+      {% for r in records %}
+      <div class="col-12 col-md-6 col-lg-4">
+        <div class="card cardx p-3 h-100">
+          <div class="d-flex gap-3">
+            <div class="flex-grow-1">
+              <div class="text-muted small">#{{ r.id }}</div>
+              <h6 class="mb-1">{{ r.name }}</h6>
+              <div class="mb-2">
+                {% for tg in r.tags %}
+                  <a class="badge text-bg-light text-decoration-none me-1" href="/list?t={{ tg }}">{{ tg }}</a>
+                {% else %}<span class="text-muted small">нет тэгов</span>{% endfor %}
+              </div>
+              <div class="d-flex gap-2">
+                <a href="{{ r.url }}" class="btn btn-sm btn-primary">Открыть</a>
+                <a href="{{ r.url }}" class="btn btn-sm btn-outline-secondary" target="_blank">В новой вкладке</a>
+              </div>
+            </div>
+            <div class="text-center">
+              {% if r.qr_filename %}
+              <img src="{{ url_for('static', filename='qr/' + r.qr_filename) }}" class="qr" alt="QR"
+                   onclick="showQRModal(this.src, '{{ r.name|e }}')" style="cursor:pointer">
+              {% else %}<div class="text-muted small">QR нет</div>{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div class="col-12"><div class="alert alert-light border">Ничего не найдено</div></div>
+      {% endfor %}
+    </div>
+  </div>
+
+  {% include 'qr_modal.html' %}
+</body>
+</html>

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d6efd">
+  <title>Коробка #{{ box.id }}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <script src="https://kit.fontawesome.com/a2e0f7f0dc.js" crossorigin="anonymous"></script>
+  <style>
+    .thumb{ width:100%; height:140px; object-fit:cover; border-radius:12px; cursor: zoom-in; }
+    @media (min-width:768px){ .thumb{ height:180px; } }
+    .bottom-bar{
+      position: sticky; bottom: 0; z-index: 100; padding: .75rem; background: rgba(255,255,255,.85);
+      backdrop-filter: blur(8px); border-top: 1px solid rgba(0,0,0,.06);
+    }
+    /* viewer */
+    .viewer-img{ width:100%; max-height:75vh; object-fit:contain; background:#000; }
+    .modal-dark{ background: rgba(0,0,0,.85); }
+    .carousel-control-prev, .carousel-control-next{ width: 15%; }
+    .carousel-indicators [data-bs-target]{ width:8px; height:8px; border-radius:50%; }
+  </style>
+</head>
+<body class="bg-light">
+  <div class="container py-3">
+    <div class="d-flex justify-content-between align-items-start mb-2">
+      <div>
+        <div class="text-muted small">#{{ box.id }}</div>
+        <h4 class="mb-1">{{ box.name }}</h4>
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          {% for tg in box.tags %}
+            <span class="badge text-bg-light">{{ tg.name }}</span>
+          {% else %}<span class="text-muted small">нет тэгов</span>{% endfor %}
+        </div>
+      </div>
+      {% if box.qr_filename %}
+      <button class="btn btn-outline-secondary btn-sm"
+              onclick="showQRModal('{{ url_for('static', filename='qr/' + box.qr_filename) }}', '{{ box.name|e }}')">
+        <i class="fa-solid fa-qrcode me-1"></i> QR
+      </button>
+      {% endif %}
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }} py-2">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('view_box', box_id=box.id) }}" enctype="multipart/form-data" id="editForm">
+      <div class="card p-3 mb-3">
+        <label class="form-label">Содержимое</label>
+        <textarea name="contents" class="form-control" rows="4" placeholder="Опишите, что внутри (можно пустым)">{{ box.contents or "" }}</textarea>
+        <div class="mt-3">
+          <label class="form-label">Тэги (через запятую)</label>
+          <input type="text" name="tags" class="form-control" value="{{ box.tags | map(attribute='name') | join(', ') }}">
+        </div>
+      </div>
+
+      <div class="card p-3 mb-3">
+        <div class="d-flex align-items-center justify-content-between mb-2">
+          <h6 class="mb-0"><i class="fa-regular fa-image me-1"></i>Фото</h6>
+          <small class="text-muted">Кликните миниатюру, чтобы открыть просмотр</small>
+        </div>
+
+        <div class="row g-2 mb-2">
+          {% for p in box.photos %}
+          <div class="col-6 col-md-4">
+            <a href="#" onclick="openViewer({{ loop.index0 }}); return false;" aria-label="Открыть фото">
+              <img src="{{ url_for('static', filename='uploads/' + p.filename) }}" class="thumb" loading="lazy" alt="">
+            </a>
+            <form action="{{ url_for('delete_photo', photo_id=p.id) }}" method="post" class="mt-2">
+              <button class="btn btn-sm btn-outline-danger w-100" onclick="return confirm('Удалить фото?')">
+                <i class="fa-solid fa-trash-can me-1"></i>Удалить
+              </button>
+            </form>
+          </div>
+          {% else %}
+          <div class="col-12"><div class="alert alert-light border">Пока нет фото.</div></div>
+          {% endfor %}
+        </div>
+
+        <!-- ДВА инпута: Камера и Галерея (оба name="photos[]") -->
+        <input type="file" class="d-none" id="editPhotosCamera"   name="photos[]" accept="image/*" capture="environment" multiple>
+        <input type="file" class="d-none" id="editPhotosLibrary"  name="photos[]" accept="image/*" multiple>
+
+        <div class="d-flex gap-2 mb-2">
+          <button class="btn btn-outline-primary" type="button" id="btnEditCamera">
+            <i class="fa-solid fa-camera me-1"></i>Сделать фото
+          </button>
+          <button class="btn btn-outline-secondary" type="button" id="btnEditLibrary">
+            <i class="fa-regular fa-images me-1"></i>Выбрать из галереи
+          </button>
+        </div>
+
+        <div id="editPreview" class="row g-2"></div>
+      </div>
+
+      <div class="bottom-bar d-flex gap-2">
+        <button class="btn btn-primary flex-fill" type="button" id="btnSave">
+          <i class="fa-regular fa-floppy-disk me-1"></i>Сохранить
+        </button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('list_boxes') }}">Список</a>
+        <input type="submit" class="d-none">
+      </div>
+    </form>
+  </div>
+
+  <!-- Модальный просмотр с каруселью (свайпы и стрелки) -->
+  <div class="modal fade" id="photoViewer" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+      <div class="modal-content modal-dark">
+        <div class="modal-body p-0">
+          <div id="photoCarousel" class="carousel slide" data-bs-touch="true" data-bs-interval="false">
+            <div class="carousel-indicators">
+              {% for p in box.photos %}
+                <button type="button" data-bs-target="#photoCarousel" data-bs-slide-to="{{ loop.index0 }}"
+                        {% if loop.first %}class="active"{% endif %} aria-current="{{ 'true' if loop.first else 'false' }}"
+                        aria-label="Слайд {{ loop.index }}"></button>
+              {% endfor %}
+            </div>
+            <div class="carousel-inner">
+              {% for p in box.photos %}
+                <div class="carousel-item {% if loop.first %}active{% endif %}">
+                  <img src="{{ url_for('static', filename='uploads/' + p.filename) }}" class="viewer-img d-block" alt="">
+                </div>
+              {% endfor %}
+            </div>
+            <button class="carousel-control-prev" type="button" data-bs-target="#photoCarousel" data-bs-slide="prev" aria-label="Предыдущее">
+              <span class="carousel-control-prev-icon" aria-hidden="true"></span>
+            </button>
+            <button class="carousel-control-next" type="button" data-bs-target="#photoCarousel" data-bs-slide="next" aria-label="Следующее">
+              <span class="carousel-control-next-icon" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+        <div class="p-2 text-end">
+          <button class="btn btn-light" data-bs-dismiss="modal"><i class="fa-solid fa-xmark"></i> Закрыть</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {% include 'qr_modal.html' %}
+  {% if show_qr %}
+  <script>
+    document.addEventListener('DOMContentLoaded', function(){
+      showQRModal("{{ url_for('static', filename='qr/' + box.qr_filename) }}", "{{ box.name|e }}");
+    });
+  </script>
+  {% endif %}
+
+  <script>
+    // Источник файлов и превью
+    const cam = document.getElementById('editPhotosCamera');
+    const lib = document.getElementById('editPhotosLibrary');
+    const prev = document.getElementById('editPreview');
+
+    document.getElementById('btnEditCamera').addEventListener('click', () => { cam.value=''; cam.click(); });
+    document.getElementById('btnEditLibrary').addEventListener('click', () => { lib.value=''; lib.click(); });
+
+    function addThumbs(input){
+      const files = Array.from(input.files || []);
+      files.forEach(f => {
+        const url = URL.createObjectURL(f);
+        const col = document.createElement('div');
+        col.className = 'col-6 col-md-4';
+        col.innerHTML = `<img src="${url}" class="thumb" loading="lazy" alt="">`;
+        prev.appendChild(col);
+      });
+    }
+    cam.addEventListener('change', () => addThumbs(cam));
+    lib.addEventListener('change', () => addThumbs(lib));
+
+    // Надёжный сабмит на iOS
+    const form = document.getElementById('editForm');
+    const btnSave = document.getElementById('btnSave');
+    btnSave.addEventListener('click', () => {
+      btnSave.disabled = true;
+      btnSave.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Сохранение...';
+      if (form.requestSubmit) { form.requestSubmit(); } else { form.submit(); }
+      setTimeout(() => { btnSave.disabled=false; btnSave.innerHTML='<i class="fa-regular fa-floppy-disk me-1"></i>Сохранить'; }, 6000);
+    });
+
+    // Открыть модальный просмотр с нужного слайда
+    function openViewer(startIndex){
+      const modalEl = document.getElementById('photoViewer');
+      const carouselEl = document.getElementById('photoCarousel');
+      const carousel = bootstrap.Carousel.getOrCreateInstance(carouselEl, {interval:false, touch:true, keyboard:true, wrap:true});
+      try { carousel.to(startIndex); } catch(e){}
+      const modal = new bootstrap.Modal(modalEl, {backdrop:true, focus:true});
+      modal.show();
+    }
+    window.openViewer = openViewer; // экспорт для inline-обработчика
+  </script>
+</body>
+</html>
